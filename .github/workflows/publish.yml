@@ -1,0 +1,61 @@
+name: publish-index
+
+# Builds the dnf index over the newest releases and publishes it to GitHub
+# Pages. Only the index is published: each package entry points at the release
+# asset, so the RPMs never count against the Pages size limit.
+on:
+  workflow_dispatch:
+  release:
+    types: [published, deleted]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install createrepo_c and rpm
+        run: sudo apt-get update && sudo apt-get install -y createrepo-c rpm
+      - name: Download the RPMs of the newest 3 releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p rpms
+          tags=$(gh release list --exclude-drafts --limit 3 --json tagName -q '.[].tagName')
+          [ -n "$tags" ] || { echo "no releases: nothing to index" >&2; exit 1; }
+          for tag in $tags; do
+            gh release download "$tag" --pattern '*.rpm' --dir "rpms/$tag"
+          done
+      - name: Refuse anything not signed with the omni key
+        run: |
+          set -euo pipefail
+          db=$(mktemp -d)
+          rpm --dbpath "$db" --import RPM-GPG-KEY-omni
+          find rpms -name '*.rpm' -print0 | while IFS= read -r -d '' f; do
+            out=$(rpm --dbpath "$db" -K "$f") || { echo "$out" >&2; exit 1; }
+            case "$out" in *"digests signatures OK"*) ;; *) echo "not signed: $out" >&2; exit 1 ;; esac
+          done
+      - name: Build the index
+        run: |
+          set -euo pipefail
+          out=site/el10/x86_64
+          mkdir -p "$out"
+          createrepo_c --baseurl "https://github.com/${GITHUB_REPOSITORY}/releases/download/" --outputdir "$out" rpms
+          cp RPM-GPG-KEY-omni omni.repo site/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

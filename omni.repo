@@ -1,0 +1,17 @@
+# omni dnf repo (open). Installed by the omni RPM to
+# /etc/yum.repos.d/omni.repo with mode 0644 — no credentials.
+#
+# GitHub Pages serves the index (repodata); the index points dnf at the RPMs,
+# which are assets of the GitHub releases of Codega-dev/omni-rpms.
+#
+# No authentication: the repo is public. RPMs are verified by GPG
+# (gpgcheck=1 with the shipped RPM-GPG-KEY-omni).
+#
+# $releasever stays literal — dnf expands it on the client.
+[omni]
+name=omni ($releasever)
+baseurl=https://codega-dev.github.io/omni-rpms/el$releasever/x86_64
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-omni
+skip_if_unavailable=0
