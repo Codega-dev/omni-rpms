@@ -2,7 +2,9 @@ name: publish-index
 
 # Builds the dnf index over the newest releases and publishes it to GitHub
 # Pages. Only the index is published: each package entry points at the release
-# asset, so the RPMs never count against the Pages size limit.
+# asset, so the RPMs never count against the Pages size limit. The one
+# exception is omni-release.rpm, a few kilobytes, copied to a fixed address
+# so a bare box can install it with one URL.
 on:
   workflow_dispatch:
   release:
@@ -67,6 +69,19 @@ jobs:
           mkdir -p "$out"
           createrepo_c --baseurl "https://github.com/${GITHUB_REPOSITORY}/releases/download/" --outputdir "$out" rpms
           cp RPM-GPG-KEY-omni omni.repo site/
+      - name: Publish the newest omni-release at a fixed address
+        run: |
+          set -euo pipefail
+          # Every RPM under rpms/ passed the signature check above, so this
+          # one is signed too. sort -V puts the highest version last.
+          newest=$(find rpms -name 'omni-release-*.noarch.rpm' | sed 's|.*/||' | sort -V | tail -n 1)
+          if [ -z "$newest" ]; then
+            echo "::warning::none of the indexed releases carries omni-release; omni-release.rpm is not published"
+            exit 0
+          fi
+          src=$(find rpms -name "$newest" | head -n 1)
+          cp "$src" site/omni-release.rpm
+          echo "omni-release.rpm is $newest"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
